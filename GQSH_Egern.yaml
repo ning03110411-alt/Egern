@@ -1,0 +1,18 @@
+name: 锅圈食汇签到
+description: 每日08:20签到与积分任务，原作者 ZenMoFiShi
+scriptings:
+  - http_request:
+      name: 锅圈食汇凭证获取
+      match: '^https://apigw\.zzgqsh\.com/mapp/req/customer\.(signInList|taskGroup)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/GQSH_Egern.js
+      body_required: false
+      timeout: 15
+  - schedule:
+      name: 锅圈食汇签到与积分任务
+      cron: '20 8 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/GQSH_Egern.js
+      timeout: 180
+mitm:
+  hostnames:
+    includes:
+      - apigw.zzgqsh.com
