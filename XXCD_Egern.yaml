@@ -1,0 +1,23 @@
+name: 星星充电签到与任务
+description: 每日08:50签到、积分查询与奖励领取，支持登录凭据续期
+author: ZenMoFiShi
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/XXCD.js
+scriptings:
+  - http_request:
+      name: 星星充电凭据获取
+      match: '^https://gateway\.(sccncdn\.com|starcharge\.com)/apph5/.*'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/XXCD_Egern.js
+      body_required: false
+      timeout: 15
+      update_interval: 86400
+  - schedule:
+      name: 星星充电签到与任务
+      cron: '50 8 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/XXCD_Egern.js
+      timeout: 300
+      update_interval: 86400
+mitm:
+  hostnames:
+    includes:
+      - gateway.starcharge.com
+      - gateway.sccncdn.com
