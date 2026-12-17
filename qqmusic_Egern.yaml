@@ -1,0 +1,19 @@
+name: QQ音乐签到及已完成任务领奖
+description: 每5分钟触发，正常签到、凭证续期、已完成任务领奖及金币查询；奖励查询间隔至少30分钟
+author: ZenMoFiShi
+scriptings:
+  - http_request:
+      name: QQ音乐凭证获取
+      match: '^https://u6\.y\.qq\.com/cgi-bin/musics\.fcg\?.*_webcgikey=GetSignInSummary.*'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/qqmusic_Egern.js
+      body_required: true
+      timeout: 15
+  - schedule:
+      name: QQ音乐签到及已完成任务领奖
+      cron: '*/5 * * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/qqmusic_Egern.js
+      timeout: 300
+mitm:
+  hostnames:
+    includes:
+      - u6.y.qq.com
