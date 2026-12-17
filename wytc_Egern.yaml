@@ -1,0 +1,26 @@
+name: 芜优停车签到与积分任务
+description: 每日09:05自动签到、领取任务及已完成奖励、积分查询与通知
+author: ZenMoFiShi
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/wytc.js
+scriptings:
+  - http_request:
+      name: 芜优停车凭证获取
+      match: '^https://parking\.whcsbc\.com/app/api/objs/'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/wytc_Egern.js
+      body_required: false
+      timeout: 15
+  - http_response:
+      name: 芜优停车登录凭证更新
+      match: '^https://parking\.whcsbc\.com/app/api/objs/.*(?:[Ll]ogin|thirdLogin).*'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/wytc_Egern.js
+      body_required: true
+      timeout: 15
+  - schedule:
+      name: 芜优停车签到与积分任务
+      cron: '5 9 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/wytc_Egern.js
+      timeout: 300
+mitm:
+  hostnames:
+    includes:
+      - parking.whcsbc.com
