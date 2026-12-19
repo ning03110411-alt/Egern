@@ -9,23 +9,51 @@ export default async function(ctx) {
   const notice = (subtitle, body) => ctx.notify({title:"汤小嘟养成记", subtitle, body});
   const validWid = x => /^\d{4,}$/.test(String(x || ""));
   const validToken = x => typeof x === "string" && x.length >= 12 && x.length < 8192 && !/[\r\n]/.test(x);
+  const save = (wid, token) => {
+    if (!validWid(wid) || !validToken(token)) return false;
+    wid=String(wid);
+    const list=read();
+    const old=list.find(x=>x.wid===wid);
+    const next=list.filter(x=>x.wid!==wid);
+    next.push({wid,token,savedAt:Date.now()});
+    ctx.storage.set(key,JSON.stringify(next.slice(-10)));
+    console.log("[汤小嘟 v2] 登录会话已保存");
+    if(!old||old.token!==token)notice("登录会话已保存","可手动运行状态查询。凭证仅保存在本机。");
+    return true;
+  };
+  const findWid = (obj, depth=0) => {
+    if(!obj||typeof obj!=="object"||depth>4)return "";
+    for(const k of ["wid","wxWid","userWid","wmWid","widStr"])if(validWid(obj[k]))return String(obj[k]);
+    for(const v of Object.values(obj))if(v&&typeof v==="object"){const x=findWid(v,depth+1);if(x)return x;}
+    return "";
+  };
   if (ctx.request) {
-    try {
-      const url = String(ctx.request.url || "");
-      if (!url.startsWith(origin + "/h5/user/info")) return;
-      const headers = ctx.request.headers;
-      const token = headers.get("token") || "";
-      if (!validToken(token)) return;
-      const match = url.match(/[?&](?:wid|wxWid|userWid|wmWid)=(\d{4,})(?:&|$)/i);
-      const wid = match ? match[1] : (headers.get("x-wid") || headers.get("wid") || "");
-      if (!validWid(wid)) return;
-      const list = read();
-      const old = list.find(x => x.wid === wid);
-      const next = list.filter(x => x.wid !== wid);
-      next.push({wid, token, savedAt:Date.now()});
-      ctx.storage.set(key, JSON.stringify(next.slice(-10)));
-      if (!old || old.token !== token) notice("登录会话已保存", "可手动运行状态查询。凭证仅保存在本机。");
-    } catch (_) { console.log("[汤小嘟] 会话处理失败"); }
+    const url=String(ctx.request.url||"");
+    if(!url.startsWith(origin+"/h5/"))return;
+    const path=url.slice(origin.length).split("?")[0];
+    const headers=ctx.request.headers;
+    const readWid = value => (String(value||"").match(/[?&](?:wid|wxWid|userWid|wmWid)=(\d{4,})(?:&|$)/i)||[])[1]||"";
+    const wid=readWid(url)||headers.get("x-wid")||headers.get("wid")||headers.get("x-wx-wid")||readWid(headers.get("referer"));
+    const token=headers.get("token")||"";
+    if(ctx.response){
+      let bytes;
+      try{
+        bytes=new Uint8Array(await ctx.response.arrayBuffer());
+        if(ctx.response.status>=200&&ctx.response.status<300){
+          const data=JSON.parse(new TextDecoder().decode(bytes));
+          const d=data.data||data;
+          if(path==="/h5/open/login"){
+            if(!save(findWid(d),d.token||d.accessToken||d.access_token||""))console.log("[汤小嘟 v2] 登录响应已触发，但未找到完整会话");
+          }else if(path==="/h5/user/info"){
+            if(!save(findWid(d)||wid,token))console.log("[汤小嘟 v2] 用户状态响应已触发，但会话字段不完整");
+          }
+        }else console.log("[汤小嘟 v2] 响应 HTTP "+ctx.response.status);
+      }catch(_){console.log("[汤小嘟 v2] 响应处理失败");}
+      return bytes?{body:bytes}:undefined;
+    }
+    try{
+      if(!save(wid,token))console.log("[汤小嘟 v2] 请求已触发 "+path+"，会话字段不完整");
+    }catch(_){console.log("[汤小嘟 v2] 会话处理失败");}
     return;
   }
   const accounts = read();
@@ -37,7 +65,7 @@ export default async function(ctx) {
     const params = Object.assign({wid:account.wid}, extra);
     const qs = Object.entries(params).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
     const response = await ctx.http.get(origin+path+"?"+qs, {
-      headers:{"token":account.token,"cloud-app-id":"31536475456-tangdaren-pod","Accept":"application/json"},
+      headers:{"token":account.token,"cloud-app-id":"31536475456-tangdaren-pod","Accept":"application/json","Origin":origin,"Referer":"https://servicewechat.com/wx532ecb3bdaaf92f9/306/page-frame.html"},
       timeout:15000, redirect:"error", credentials:"omit"
     });
     if (response.status !== 200) throw Error("HTTP "+response.status);
