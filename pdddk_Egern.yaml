@@ -1,0 +1,20 @@
+name: 拼多多会员打卡
+description: 每日08:18普通打卡及积分查询，遇到验证停止，不自动抽奖
+author: ZenMoFiShi（接口参考）
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/pdddk.js
+scriptings:
+  - http_request:
+      name: 拼多多会员会话
+      match: '^https://m\.pinduoduo\.net/(?:proxy/api/api/brand-burberry/bybt_point/|tandy_vase\.html(?:\?|$))'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/pdddk_Egern.js
+      body_required: false
+      timeout: 15
+  - schedule:
+      name: 拼多多会员打卡
+      cron: '18 8 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/pdddk_Egern.js
+      timeout: 90
+mitm:
+  hostnames:
+    includes:
+      - m.pinduoduo.net
