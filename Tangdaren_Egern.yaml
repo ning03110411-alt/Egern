@@ -1,0 +1,20 @@
+name: 汤小嘟养成记状态查询
+description: 每日07:00查询养成状态、嘟嘟币、图鉴及兑换提醒
+author: Xhy333（接口参考）
+homepage: https://github.com/Xhy333/QuantumultX/blob/main/ZDH/Tangdaren.js
+scriptings:
+  - http_request:
+      name: 汤小嘟登录会话
+      match: '^https://31536475456-tangdaren-pod\.app\.weimobcloud\.com/h5/user/info(?:\?|$)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/Tangdaren_Egern.js
+      body_required: false
+      timeout: 15
+  - schedule:
+      name: 汤小嘟养成记状态查询
+      cron: '0 7 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/Tangdaren_Egern.js
+      timeout: 300
+mitm:
+  hostnames:
+    includes:
+      - 31536475456-tangdaren-pod.app.weimobcloud.com
