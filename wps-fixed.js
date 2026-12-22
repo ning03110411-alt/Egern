@@ -106,7 +106,7 @@ $.merge = typeof $argument === "string" ? /(^|&)merge=true(&|$)/.test($argument)
     };
 }
 
-const SCRIPT_VERSION = "2026-12-11.r3-egern-fix1"; // 改一次 +1,确认拉到最新版
+const SCRIPT_VERSION = "2026-12-22.egern-fix2"; // 改一次 +1,确认拉到最新版
 $.log(`[INFO] 脚本版本 ${SCRIPT_VERSION}`);
 
 const CK_KEY = "wps_sid"; // 旧版单账号 / BoxJS 手填:下次运行时并入账号列表后清空
@@ -524,7 +524,7 @@ async function taskFragment() {
 
         // 1) 取当前序列状态:page_info 返回各组件,fragment 组件挂 sign_series_id + sign_records
         const list = await fetchPageInfo();
-        const node = findComp(list, comp.component_number);
+        const node = findComp(list, comp.component_number, comp.component_node_id) || findComp(list, comp.component_number);
         // 安全闸:page_info 没拿到 fragment 组件(网络错/换期)→ 绝不盲签,否则会被当「新序列」从头开始。
         // 宁可今天不签(用户开 app 点一下即可),也不把已坚持的连续天数清零。
         if (!node) {
@@ -532,9 +532,22 @@ async function taskFragment() {
             debug(`${tag} page_info 未含 fragment 组件 ${comp.component_number}`);
             return;
         }
-        const fc = node.fragment_collect || {};
+        const fc = node.fragment_collect;
+        if (!fc || !Array.isArray(fc.sign_records)) {
+            $.results.push(`⚠️ ${tag}:服务端未返回完整签到记录,请在 APP 确认`);
+            $.log(`[WARN] ${tag}: fragment_collect 或 sign_records 缺失; 未提交签到`);
+            return;
+        }
         const seriesId = fc.sign_series_id || "";
-        const records = fc.sign_records || [];
+        const records = fc.sign_records;
+        // 仅使用当前页面返回的同一组件节点，不猜测其他活动或节点。
+        const currentNodeId = typeof node.component_node_id === "string" && node.component_node_id.trim() ? node.component_node_id : "";
+        if (!currentNodeId) {
+            $.results.push(`⚠️ ${tag}:缺少当前活动节点,请在 APP 确认`);
+            $.log(`[WARN] ${tag}: page_info 未返回 component_node_id; 未提交签到`);
+            return;
+        }
+        $.log(`[INFO] ${tag}: 当前节点=${currentNodeId}, 与旧配置一致=${currentNodeId === comp.component_node_id}, 有序列=${!!seriesId}, 记录数=${records.length}`);
         debug(`${tag} 读到 series_id=${seriesId || "(空)"} records=${records.map((r) => r.sign_date + ":" + r.sign_status).join(",")}`);
 
         // 今天已签则跳过(sign_records 里今天 sign_status==signed)
@@ -551,7 +564,7 @@ async function taskFragment() {
                     activity_number: FLZX.activity_number,
                     page_number: FLZX.page_number,
                     component_number: comp.component_number,
-                    component_node_id: comp.component_node_id,
+                    component_node_id: currentNodeId,
                 },
                 component_type: comp.type,
                 component_action: "fragment_collect.sign_in",
@@ -562,11 +575,22 @@ async function taskFragment() {
         };
         let isNew = !seriesId;
         let { r, j } = await signIn(seriesId, isNew);
+        const noConfig = x => /no more sign config available/i.test([x && x.msg, x && x.ext_msg, x && x.data && x.data.fragment_collect && x.data.fragment_collect.reason].filter(Boolean).join(" "));
+        if (noConfig(j)) {
+            $.results.push(`⚠️ ${tag}:服务端暂无可用打卡配置,请在 APP 确认`);
+            $.log(`[WARN] ${tag}: no more sign config available; HTTP ${r.status}; 已停止,未强制重建序列`);
+            return;
+        }
         // 上一个序列周期已结束 → 服务端回「sign date <今天> not in series」,这时才新建序列
         if (!isNew && /not in se/i.test((r.body || ""))) {
             debug(`${tag} 旧序列已结束,新建序列: ${r.body.slice(0, 200)}`);
             isNew = true;
             ({ r, j } = await signIn("", true));
+            if (noConfig(j)) {
+                $.results.push(`⚠️ ${tag}:服务端暂无可用打卡配置,请在 APP 确认`);
+                $.log(`[WARN] ${tag}: no more sign config available; HTTP ${r.status}; 已停止`);
+                return;
+            }
         }
         if (!j) {
             $.results.push(`❌ ${tag}:无响应`);
