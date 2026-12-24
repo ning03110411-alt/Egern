@@ -1,0 +1,21 @@
+name: 特来电签到与CK刷新
+description: 每日08:25签到，正常登录续期，仅签到用户已选择的奖品
+author: ZenMoFiShi
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/teld.js
+scriptings:
+  - http_request:
+      name: 特来电签到会话
+      match: '^https://sgi\.teld\.(?:cn|cc)/api/[Ii]nvoke(?:\?|$)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/teld_Egern.js
+      body_required: false
+      timeout: 15
+  - schedule:
+      name: 特来电签到与CK刷新
+      cron: '25 8 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/teld_Egern.js
+      timeout: 180
+mitm:
+  hostnames:
+    includes:
+      - sgi.teld.cn
+      - sgi.teld.cc
