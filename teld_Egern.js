@@ -1,4 +1,4 @@
-// 特来电 Egern 适配版 2026-12-24
+// 特来电 Egern 多账号版 v1.1.0
 // 原作者 ZenMoFiShi，来源 https://github.com/ZenmoFeiShi/Qx/blob/main/teld.js
 // 原始 blob e49a1fd12d36da527fdb516c41f468907fcf97c1
 // 仅本人已选择的打卡挑战；会话仅存本机，不自动选奖品。
@@ -21,12 +21,39 @@ function teldHeader(headers, name) {
     return headers && typeof headers.get === "function" ? String(headers.get(name) || "") : "";
 }
 
-function teldLoad() {
-    try { return JSON.parse(ctx.storage.get(TELD_STORE) || "{}") || {}; } catch (e) { return {}; }
+const TELD_MULTI = "teld_egern_accounts_v2";
+const TELD_LIMIT = 5;
+function teldRead(key, fallback) {
+    try { return JSON.parse(ctx.storage.get(key) || "null") || fallback; } catch (_) { return fallback; }
 }
-
+function teldIdentity(state) {
+    // client_id 不一定是用户 ID；只用明确的用户标识去重。
+    const a=teldJwt(state.telda), b=teldJwt(state.teldb);
+    for (const k of ["sub","user_id","userId","userid","UserID","UserId","uid","member_id","memberId"]) {
+        const x=a[k], y=b[k];
+        const valid=v=>(typeof v==="string"||typeof v==="number")&&String(v).trim()!=="";
+        if(valid(x)&&valid(y)&&String(x)!==String(y)) continue;
+        const v=valid(x)?x:valid(y)?y:null;
+        if(v!==null) return teldSha(k+":"+String(v));
+    }
+    return "";
+}
+function teldAccounts() {
+    const stored=teldRead(TELD_MULTI,null);
+    if(Array.isArray(stored))return stored;
+    const old=teldRead(TELD_STORE,{});
+    const list=old.telda&&old.teldb?[{...old,slot:"legacy-1",identity:teldIdentity(old)}]:[];
+    ctx.storage.set(TELD_MULTI,JSON.stringify(list));
+    return list;
+}
 function teldSave(state) {
-    ctx.storage.set(TELD_STORE, JSON.stringify(state));
+    const list=teldAccounts();
+    const i=list.findIndex(a=>a.slot===state.slot);
+    if(i<0)throw Error("账号记录已变化，请重新运行");
+    // 签到过程中若小程序捕获了更新的会话，不覆盖它。
+    if(Number(list[i].capturedAt||0)>Number(state.capturedAt||0))throw Error("账号会话已更新，请重新运行");
+    list[i]={...state,identity:teldIdentity(state)||state.identity||""};
+    ctx.storage.set(TELD_MULTI,JSON.stringify(list));
 }
 
 function teldNotify(title, body) {
@@ -423,58 +450,44 @@ function teldCityOf() {
 }
 
 function teldCapture() {
-    const ck = teldHeader(ctx.request.headers, "Cookie");
-    if (!ck) { teldLog("签到请求已匹配，但未带登录会话"); return; }
-    const map = {};
-    ck.split(/;\s*/).forEach(pair => {
-        const idx = pair.indexOf("=");
-        if (idx > 0) map[pair.slice(0, idx).trim()] = pair.slice(idx + 1).trim();
-    });
-    if (!map.telda && !map.teldb) { teldLog("请求未带所需登录会话"); return; }
-    let st = teldLoad();
-    const oldClient = teldClientId(st);
-    const newClient = String(teldJwt(map.teldb || map.telda).client_id || "");
-    if (oldClient && newClient && oldClient !== newClient) st = {};
-    let changed = false;
-    let tokenUpdated = false;
-    if (map.telda && map.telda !== st.telda) {
-        const ne = teldExp(map.telda);
-        if (ne >= (st.teldaExp || 0)) {
-            st.telda = map.telda;
-            st.teldaExp = ne;
-            changed = true;
-            tokenUpdated = true;
+    const url=String(ctx.request.url||"");
+    if(!/^https:\/\/sgi\.teld\.(?:cn|cc)\/api\/[Ii]nvoke(?:\?|$)/.test(url))return;
+    const ck=teldHeader(ctx.request.headers,"Cookie");
+    const map={};
+    for(const pair of ck.split(";")) {
+        const i=pair.indexOf("=");
+        if(i>0)map[pair.slice(0,i).trim()]=pair.slice(i+1).trim();
+    }
+    // 只接收同一请求内完整的登录会话，不拼接不同账号的凭证。
+    if(!map.telda||!map.teldb){teldLog("本次请求未携带完整会话");return;}
+    const state={telda:map.telda,teldb:map.teldb,teldc:map.teldc||"",teldz:map.teldz||"",
+        teldaExp:teldExp(map.telda),teldbExp:teldExp(map.teldb),cityCode:teldCityOf(),capturedAt:Date.now()};
+    if(!teldClientId(state)){teldLog("登录会话格式未识别");return;}
+    const a=teldJwt(state.telda),b=teldJwt(state.teldb);
+    if(a.client_id&&b.client_id&&String(a.client_id)!==String(b.client_id)){teldLog("同一请求的会话标识不一致，跳过");return;}
+    state.identity=teldIdentity(state);
+    const list=teldAccounts();
+    const matches=list.map((x,i)=>({x,i})).filter(({x})=>
+        (state.identity&&x.identity===state.identity)||x.teldb===state.teldb||x.telda===state.telda);
+    if(matches.length>1){teldNotify("账号归属不明确","请先确认已有账号记录，未合并会话");return;}
+    const idx=matches.length?matches[0].i:-1;
+    if(idx>=0){
+        const old=list[idx];
+        if(old.identity&&state.identity&&old.identity!==state.identity){teldLog("账号标识冲突，未覆盖");return;}
+        if(old.telda===state.telda&&old.teldb===state.teldb&&(!state.cityCode||old.cityCode===state.cityCode)&&old.teldz===state.teldz)return;
+        if(old.teldaExp>state.teldaExp&&old.teldb===state.teldb)return;
+        list[idx]={...old,...state,identity:state.identity||old.identity||"",cityCode:state.cityCode||old.cityCode||"",slot:old.slot};
+    }else{
+        // 没有稳定用户标识时，不把不同会话当成已确认的不同账号。
+        if(!state.identity&&list.some(x=>!x.identity)){
+            teldNotify("无法确认新账号","登录会话没有稳定用户标识，暂未新增，避免重复账号或串号");return;
         }
+        if(list.length>=TELD_LIMIT){teldNotify("账号数已达上限","当前版本最多保存 "+TELD_LIMIT+" 个账号");return;}
+        list.push({...state,slot:"slot-"+Date.now()+"-"+list.length});
     }
-    if (map.teldb && map.teldb !== st.teldb) {
-        st.teldb = map.teldb;
-        st.teldbExp = teldExp(map.teldb);
-        changed = true;
-    }
-    if (map.teldc && map.teldc !== st.teldc) {
-        st.teldc = map.teldc;
-        changed = true;
-    }
-    if (map.teldz && map.teldz !== st.teldz) {
-        st.teldz = map.teldz;
-        changed = true;
-    }
-    const city = teldCityOf();
-    if (city && city !== st.cityCode) {
-        st.cityCode = city;
-        changed = true;
-    }
-    if (!changed) return;
-    st.capturedAt = Date.now();
-    const first = !st.ckNotified && !!st.telda && !!st.teldb;
-    if (first) st.ckNotified = true;
-    teldSave(st);
-    teldLog("CK " + (tokenUpdated ? "已更新" : "已保存") + (first ? "（首次）" : ""));
-    if (first) {
-        const chosen = teldChosenName(st);
-        if (chosen) teldNotify("CK 获取成功", "按小程序里的奖品打卡：" + chosen + "\n每日 08:25 自动签到并刷新凭证");
-        else teldNotify("CK 获取成功", "登录态已保存\n请打开小程序 →「我的」→「签到」选好奖品并开始打卡，之后每天自动签这一个");
-    }
+    ctx.storage.set(TELD_MULTI,JSON.stringify(list));
+    teldLog("已保存账号会话，共 "+list.length+" 个账号");
+    teldNotify(idx<0?"新增账号成功":"账号会话已更新","当前保存 "+list.length+" 个账号；请在各自小程序内选择奖品并开始打卡。");
 }
 
 async function teldRequest(url, body) {
@@ -585,13 +598,12 @@ async function teldActivityList(state, clientId) {
     return json.data.filter(function (act) { return act && act.ActivityId; });
 }
 
-async function teldTask() {
-    const state = teldLoad();
+async function teldTask(state, report) {
     if (!state.telda || !state.teldb) {
-        teldNotify("尚未获取 CK", "请打开特来电小程序 → 我的 → 签到，进入签到页一次后自动获取");
+        report("尚未获取 CK", "请打开特来电小程序 → 我的 → 签到，进入签到页一次后自动获取");
         return;
     }
-    const clientId = teldClientId(state);
+    let clientId = teldClientId(state);
     if (!clientId) throw new Error("登录凭证格式异常，请重新打开签到页");
     let authRetried = false;
     async function ensureToken(force) {
@@ -599,6 +611,8 @@ async function teldTask() {
         if (force || !exp || exp * 1000 < Date.now() + 60000) {
             teldLog(force ? "令牌失效，尝试刷新" : "令牌将过期，自动刷新");
             await teldRefresh(state);
+            clientId = teldClientId(state);
+            if (!clientId) throw new Error("刷新后登录凭证格式异常");
         }
     }
     async function pro(sid, params) {
@@ -626,7 +640,7 @@ async function teldTask() {
             return (i + 1) + "." + (name || "活动") + (days ? "(" + days + "天)" : "");
         }).join(" ");
         teldLog("当前没有进行中的打卡挑战，等待用户在小程序里选择奖品");
-        teldNotify("请先在小程序选择打卡奖品", "特来电 →「我的」→「签到」→ 选一个奖品并点开始打卡，之后每天自动签这一个" + (options ? "\n可选：" + options : ""));
+        report("请先在小程序选择打卡奖品", "特来电 →「我的」→「签到」→ 选一个奖品并点开始打卡，之后每天自动签这一个" + (options ? "\n可选：" + options : ""));
         return;
     }
     const matched = await teldActivityList(state, clientId);
@@ -649,13 +663,13 @@ async function teldTask() {
     const signed = todayRec ? !!todayRec.IsSuccess : info.CompleteDailyTask === 2;
     if (signed) {
         teldLog("今日已签到，" + teldProgressText(info) + (name ? "，奖品：" + name : ""));
-        teldNotify("今日已签到", teldProgressText(info) + (name ? "\n奖品：" + name : ""));
+        report("今日已签到", teldProgressText(info) + (name ? "\n奖品：" + name : ""));
         return;
     }
     const result = await pro("ProSrv-CompleteCheckInTask", {});
     if (String(result.state) !== "1") {
         if (/已签到|已打卡|已完成/.test(String(result.errmsg || ""))) {
-            teldNotify("今日已签到", String(result.errmsg));
+            report("今日已签到", String(result.errmsg));
             return;
         }
         throw new Error(result.errmsg || result.errcode || "签到失败");
@@ -665,22 +679,34 @@ async function teldTask() {
     const progress = "连续签到 " + (r.ContinuousDays || 0) + " 天 · 累计 " + (r.TotalDays || 0) + " 天";
     const reward = teldReward(r) || name;
     teldLog("签到成功，" + progress + (reward ? "，奖品：" + reward : ""));
-    teldNotify("签到成功", progress + (reward ? "\n奖品：" + reward : ""));
+    report("签到成功", progress + (reward ? "\n奖品：" + reward : ""));
 }
 
 
-console.log("[特来电] Egern v1.0.0");
+console.log("[特来电] Egern v1.1.0");
 if (ctx.request) {
     try { teldCapture(); } catch (_) { teldLog("会话保存失败"); }
     return;
 }
-try { await teldTask(); }
-catch (err) {
-    teldLog("任务执行失败");
-    if (teldIsAuthError(teldError(err)) || /缺少刷新凭证|登录凭证格式异常/.test(teldError(err))) {
-        teldNotify("登录会话失效", "请打开特来电小程序 → 我的 → 签到，重新进入签到页");
-    } else {
-        teldNotify("签到未完成", "请检查小程序打卡状态或网络，遇到验证请在小程序手动处理");
-    }
+const accounts=teldAccounts().slice(0,TELD_LIMIT);
+if(!accounts.length){
+    teldNotify("尚未获取 CK","请登录特来电小程序，在我的 → 签到选择奖品并进入签到页面。");
+    return;
 }
+const reports=[];
+let success=0;
+for(const [i,a] of accounts.entries()){
+    let result="";
+    try{
+        await teldTask({...a},(title,body)=>{
+            result=title+(body?"｜"+String(body).replace(/\n/g,"；"):"");
+            if(title==="签到成功"||title==="今日已签到")success++;
+        });
+    }catch(err){
+        result=teldIsAuthError(teldError(err))||/缺少刷新凭证|登录凭证格式异常/.test(teldError(err))
+            ?"登录失效，请重新进入签到页":"签到未完成，请检查网络或小程序状态";
+    }
+    reports.push("账号"+(i+1)+"："+(result||"状态未确认"));
+}
+teldNotify("共 "+accounts.length+" 个账号，"+success+" 个已签到",reports.join("\n\n"));
 }
