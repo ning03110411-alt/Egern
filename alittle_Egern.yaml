@@ -1,0 +1,20 @@
+name: 一点点奶茶签到
+description: v1.0.0 每日08:38签到、已有免费次数补签及可领取订阅奖励
+author: ZenMoFiShi
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/alittle_sign.js
+scriptings:
+  - http_request:
+      name: 一点点签到会话
+      match: '^https://crmapi\.alittle-group\.cn/open(?:\?|$)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/alittle_Egern.js
+      body_required: false
+      timeout: 15
+  - schedule:
+      name: 一点点奶茶签到
+      cron: '38 8 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/alittle_Egern.js
+      timeout: 180
+mitm:
+  hostnames:
+    includes:
+      - crmapi.alittle-group.cn
