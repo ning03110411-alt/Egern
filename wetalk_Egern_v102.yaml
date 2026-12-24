@@ -1,0 +1,20 @@
+name: WeTalk 每日签到
+description: v1.0.2 每天08:55普通签到及余额查询，最多5个本人账号
+author: ZenMoFiShi
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/wetalk.js
+scriptings:
+  - http_request:
+      name: WeTalk 签到会话
+      match: '^https://api\.wetalkapp\.com/app/(?:queryBalanceAndBonus|getProfile|getInviteCode|queryInviteInfo)(?:\?|$)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/wetalk_Egern_v102.js
+      body_required: false
+      timeout: 15
+  - schedule:
+      name: WeTalk 每日签到
+      cron: '55 8 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/wetalk_Egern_v102.js
+      timeout: 300
+mitm:
+  hostnames:
+    includes:
+      - api.wetalkapp.com
