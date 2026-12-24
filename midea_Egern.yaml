@@ -1,0 +1,27 @@
+name: 美的服务签到
+description: v1.0.2 每日09:10普通签到，积分查询及正常登录续期
+author: ZenMoFiShi
+homepage: https://github.com/ZenmoFeiShi/Qx/blob/main/midea.js
+scriptings:
+  - http_request:
+      name: 美的服务签到会话
+      match: '^https://mcsp-api\.midea\.com/api/cms_api/activity-center-im-service/im-svr/(?:cmimp/activity/initData|im/game/page/sign)(?:\?|$)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/midea_Egern.js
+      body_required: false
+      timeout: 15
+  - http_response:
+      name: 美的服务登录响应
+      match: '^https://mcsp\.midea\.com/api/cms_bff/mcsp-uc-mvip-bff/app/login/wx/mini/getLoginInfo\.do(?:\?|$)'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/midea_Egern.js
+      body_required: true
+      timeout: 15
+  - schedule:
+      name: 美的服务签到
+      cron: '10 9 * * *'
+      script_url: https://raw.githubusercontent.com/ning03110411-alt/Egern/main/midea_Egern.js
+      timeout: 180
+mitm:
+  hostnames:
+    includes:
+      - mcsp.midea.com
+      - mcsp-api.midea.com
